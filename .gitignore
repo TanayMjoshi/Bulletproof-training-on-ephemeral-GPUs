@@ -22,3 +22,8 @@ Thumbs.db
 # local helper
 git-push.command
 linkedin-profile-revamp.md
+
+# private: career and posting plans, kept out of the public repository
+content/germany-recruiter-playbook.md
+content/titles-hashtags-posting-plan.md
+content/LINKING-README.md

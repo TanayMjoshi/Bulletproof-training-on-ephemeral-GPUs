@@ -89,7 +89,7 @@ the short version:
 ├── docs/
 │   └── index.html               # the interactive walkthrough (deployed on Vercel)
 ├── assets/                      # diagram (PNG + SVG)
-├── content/                     # the article + every platform version + posting strategy
+├── content/                     # the article and its versions for each platform
 └── PUBLISH.md                   # how to push this and deploy the walkthrough
 ```
 

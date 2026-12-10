@@ -43,13 +43,9 @@ git push -u origin main
 
 ## 5. A note on the `content/` folder
 
-`content/` holds the article and every platform version + the posting and
-recruiter strategy. That's intentional — it documents the writing, and the
-strategy files are useful to you. If you'd rather keep the marketing playbooks
-private, move `content/germany-recruiter-playbook.md`,
-`content/titles-hashtags-posting-plan.md`, and `content/LINKING-README.md` out
-before the first commit (or add them to `.gitignore`). The article itself
-(`article-canonical.md`) is great to keep public.
+`content/` holds the article and its versions for each platform. The posting
+plans and the recruiter playbook are private: they are listed in `.gitignore`
+and are not part of the public repository.
 
 ## Heads-up on the original draft
 
