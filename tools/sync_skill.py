@@ -8,6 +8,12 @@ job. Both are generated here, never edited by hand:
 
   src/resumable_trainer.py                -> skills/resumable-training/scripts/resumable_trainer.py
   skills/.../assets/train_template.py     -> skills/.../assets/colab_template.ipynb  (cell 4)
+  all of the above                        -> directory-plugin/   (the edition for the plugin directory)
+
+The plugin directory takes only Markdown, text, JSON, YAML and images from
+accounts that are not Verified. `directory-plugin/` is therefore a second
+edition of the same plugin in which every script is a code block inside a
+Markdown file. It is the folder that is submitted to the directory.
 
     python tools/sync_skill.py            # write the generated files
     python tools/sync_skill.py --check    # exit code 1 if one is out of date (the tests run this)
@@ -20,22 +26,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SKILL = REPO / "skills" / "resumable-training"
+DIRECTORY = REPO / "directory-plugin"
+DIR_SKILL = DIRECTORY / "skills" / "resumable-training"
 GIT_URL = "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"
 
 
-def md(text: str) -> dict:
-    return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(True)}
-
-
-def code(text: str) -> dict:
-    return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
-            "source": text.strip("\n").splitlines(True)}
-
-
-def notebook() -> str:
-    template = (SKILL / "assets" / "train_template.py").read_text()
-    cells = [
-        md("""
+NB_INTRO = """
 # Resumable job on Colab (template)
 
 Trains with all state on Google Drive, so a disconnect costs seconds.
@@ -52,8 +48,9 @@ skipped (`[skip]`), an interrupted one continues from its last checkpoint
 **Drive space.** Every checkpoint replaces the previous one. Google Drive may keep
 the replaced files in its bin, and the bin counts towards your storage. If Drive
 reports that it is full, empty the bin at drive.google.com.
-"""),
-        code("""
+"""
+
+NB_MOUNT = """
 # Cell 1: mount Drive. All state lives there, so it outlives the Colab machine.
 import os
 from google.colab import drive
@@ -63,14 +60,51 @@ PROJECT, RUN = 'my_project', 'run_001'          # REPLACE
 OUT = f'/content/drive/MyDrive/{PROJECT}/{RUN}'
 os.makedirs(OUT, exist_ok=True)
 print('state and results go to', OUT)
-"""),
-        code("""
+"""
+
+NB_GPU = """
 # Cell 2: GPU check and packages
 import torch
 print('CUDA:', torch.cuda.is_available(), '|',
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NO GPU: change the runtime type')
 # !pip -q install <your packages>
-"""),
+"""
+
+NB_CRASH = """
+# Cell 5: crash test with small settings on the local disk (not on Drive).
+# The job is killed before epoch 4, restarted, and compared with an uninterrupted
+# run. Go on only if the last line says PASS.
+!python /content/crash_test.py --crash-at 3 --work /content/crash_test -- python /content/train.py --epochs 6 --out {{out}}
+"""
+
+NB_RUN = """
+# Cell 6: the long run. After a disconnect, run all cells again.
+!python /content/train.py --out "{OUT}" --save-every-minutes 10
+"""
+
+NB_FLUSH = """
+# Cell 7: make sure the last files have reached Drive.
+import os
+print(sorted(os.listdir(OUT)))
+drive.flush_and_unmount()
+"""
+
+
+def md(text: str) -> dict:
+    return {"cell_type": "markdown", "metadata": {}, "source": text.strip("\n").splitlines(True)}
+
+
+def code(text: str) -> dict:
+    return {"cell_type": "code", "metadata": {}, "execution_count": None, "outputs": [],
+            "source": text.strip("\n").splitlines(True)}
+
+
+def notebook() -> str:
+    template = (SKILL / "assets" / "train_template.py").read_text()
+    cells = [
+        md(NB_INTRO),
+        code(NB_MOUNT),
+        code(NB_GPU),
         code(f"""
 # Cell 3: the resumable-training toolkit and its crash test.
 # For a real job replace "main" by a commit hash, so the toolkit cannot change
@@ -83,22 +117,9 @@ import resumable_trainer
 print('toolkit version', resumable_trainer.__version__)
 """),
         code("%%writefile /content/train.py\n" + template),
-        code("""
-# Cell 5: crash test with small settings on the local disk (not on Drive).
-# The job is killed before epoch 4, restarted, and compared with an uninterrupted
-# run. Go on only if the last line says PASS.
-!python /content/crash_test.py --crash-at 3 --work /content/crash_test -- python /content/train.py --epochs 6 --out {{out}}
-"""),
-        code("""
-# Cell 6: the long run. After a disconnect, run all cells again.
-!python /content/train.py --out "{OUT}" --save-every-minutes 10
-"""),
-        code("""
-# Cell 7: make sure the last files have reached Drive.
-import os
-print(sorted(os.listdir(OUT)))
-drive.flush_and_unmount()
-"""),
+        code(NB_CRASH),
+        code(NB_RUN),
+        code(NB_FLUSH),
     ]
     for i, cell in enumerate(cells):                # nbformat 4.5 wants an id per cell
         cell["id"] = f"cell-{i}"
@@ -111,23 +132,198 @@ drive.flush_and_unmount()
     return json.dumps(nb, indent=1, ensure_ascii=False) + "\n"
 
 
-def generated() -> dict[Path, str]:
+# --------------------------------------------------------------------------
+# The edition for the plugin directory: every script is a Markdown code block
+# --------------------------------------------------------------------------
+
+def swap(text: str, old: str, new: str) -> str:
+    """Replace exactly one occurrence, and fail loudly if SKILL.md has drifted."""
+    if text.count(old) != 1:
+        raise SystemExit(f"sync_skill.py: expected exactly one match in SKILL.md for:\n{old}")
+    return text.replace(old, new)
+
+
+def reference(title: str, intro: str, filename: str, source: str) -> str:
+    return (f"# {title}\n\n{intro.strip()}\n\n"
+            f"Write the code block below, complete and unchanged, to `{filename}`.\n\n"
+            f"```python\n{source.rstrip()}\n```\n")
+
+
+def directory_skill_md() -> str:
+    t = (SKILL / "SKILL.md").read_text()
+    t = swap(t, """| File | Purpose |
+|---|---|
+| `scripts/resumable_trainer.py` | The toolkit. One file, standard library only. |
+| `scripts/crash_test.py` | Kills the job, restarts it, compares with an uninterrupted run. |
+| `assets/train_template.py` | A complete PyTorch job built on the toolkit. Start from this. |
+| `assets/colab_template.ipynb` | Colab notebook: mount Drive, crash test, long run. |
+
+All paths in this file are relative to the folder of this skill. Copy the
+files you use into the project of the user (toolkit and crash test next to the
+job script), so that the user can run everything again without the skill.
+""", """| File | Holds | Write its code block to |
+|---|---|---|
+| `references/toolkit.md` | The toolkit. One file, standard library only. | `resumable_trainer.py` |
+| `references/crash-test.md` | Kills the job, restarts it, compares with an uninterrupted run. | `crash_test.py` |
+| `references/train-template.md` | A complete PyTorch job built on the toolkit. Start from this. | `train.py` |
+| `references/colab-notebook.md` | The cells of a Colab notebook: mount Drive, crash test, long run. | notebook cells |
+
+All paths in this file are relative to the folder of this skill. This edition
+of the skill holds its code as text: each reference file has one code block
+(the notebook file has one per cell). Write the block, complete and unchanged,
+to a file in the project of the user (toolkit and crash test next to the job
+script), so that the user can run everything again without the skill.
+""")
+    t = swap(t, """1. **Get the toolkit into the job.** Either copy `scripts/resumable_trainer.py`
+   next to the job script (works without network, fixed version), or install it:
+   `pip install "git+https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"`.
+   Then""", """1. **Get the toolkit into the job.** Write the code block of
+   `references/toolkit.md` to `resumable_trainer.py` next to the job script
+   (works without network, fixed version). It can also be installed with pip;
+   the README of the source repository (named at the top of this file) says how.
+   Then""")
+    t = swap(t, "2. **Write the job from `assets/train_template.py`.**",
+             "2. **Write the job from `references/train-template.md`.**")
+    t = swap(t, "Then run the test with small settings (a few epochs,",
+             "Then write the code block of `references/crash-test.md` to `crash_test.py`\n"
+             "and run the test with small settings (a few epochs,")
+    t = swap(t, "python scripts/crash_test.py --crash-at 3", "python crash_test.py --crash-at 3")
+    t = swap(t, "In Colab the notebook template runs the same test in its own cell before the\nlong run starts.",
+             "In Colab, the cells in `references/colab-notebook.md` run the same test\nbefore the long run starts.")
+    return t
+
+
+def directory_colab_md() -> str:
+    def block(text: str) -> str:
+        return "```python\n" + text.strip("\n") + "\n```\n"
+    intro = NB_INTRO.strip("\n").replace("# Resumable job on Colab (template)", "# Colab notebook, cell by cell")
+    intro = intro.replace("Cell 6 is the long one.", "The cell with the long run is the second last one.")
+    return "\n".join([
+        intro, "",
+        "Build the notebook from the cells below, in this order. Each code block is one cell.", "",
+        "## Cell 1: mount Drive", "", block(NB_MOUNT),
+        "## Cell 2: GPU check and packages", "", block(NB_GPU),
+        "## Cells 3 to 5: the three files", "",
+        "Three cells, one per file. Each cell starts with a `%%writefile` line and is",
+        "followed by the complete code block of the reference file named in the table.", "",
+        "| Cell | First line of the cell | Then the code block of |",
+        "|---|---|---|",
+        "| 3 | `%%writefile /content/resumable_trainer.py` | `toolkit.md` |",
+        "| 4 | `%%writefile /content/crash_test.py` | `crash-test.md` |",
+        "| 5 | `%%writefile /content/train.py` | `train-template.md`, adapted to the job |", "",
+        "## Cell 6: crash test", "",
+        "The double braces are needed: the notebook turns them into the single braces",
+        "that the crash test expects.", "",
+        block(NB_CRASH.replace("# Cell 5:", "# Cell 6:")),
+        "## Cell 7: the long run", "", block(NB_RUN.replace("# Cell 6:", "# Cell 7:")),
+        "## Cell 8: flush Drive", "", block(NB_FLUSH.replace("# Cell 7:", "# Cell 8:")),
+    ])
+
+
+DIRECTORY_README = """# Bulletproof training (plugin directory edition)
+
+This plugin gives an AI coding assistant one skill, `resumable-training`. The
+skill makes long training and inference jobs survive a machine that can
+vanish: Google Colab, Kaggle, spot or preemptible instances, and clusters with
+time limits. After a disconnect the user runs the same command again and the
+job continues where it stopped.
+
+## What the skill does
+
+- It applies five rules: checkpoint the whole state, write every file
+  atomically, write the done marker last, keep state on durable storage, and
+  make a restart continue.
+- It brings a small Python toolkit with no dependencies, a job template for
+  PyTorch, and the cells of a Colab notebook.
+- It requires a kill-and-resume test before a job is called done.
+
+## What data it sends
+
+None. The plugin has one skill and nothing else: no server, no hooks, no
+commands and no programs. It collects nothing and contacts no service. The
+code it holds is text inside Markdown files, which the assistant writes into
+the project of the user. That code runs only on the machine of the user and
+writes only to the folder the user chooses.
+
+## Install
+
+The plugin directory installs this edition. From the repository itself, the
+edition with ready-made script files installs in one step (Claude Code 2.1.275
+or later):
+
+```
+/plugin install bulletproof-training --marketplace TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
+```
+
+## This folder is generated
+
+This folder is the edition for the plugin directory, in which every script is
+a code block inside a Markdown file. It is generated by `tools/sync_skill.py`
+from the files in the main repository, so do not edit it by hand. The main
+repository also holds the Python package, the tests and the full article:
+https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
+
+## Licence
+
+MIT, see `LICENSE`.
+"""
+
+
+def directory_edition() -> dict:
+    refs = DIR_SKILL / "references"
     return {
+        DIRECTORY / ".claude-plugin" / "plugin.json": (REPO / ".claude-plugin" / "plugin.json").read_text(),
+        DIRECTORY / ".claude-plugin" / "icon.png": (REPO / ".claude-plugin" / "icon.png").read_bytes(),
+        DIRECTORY / "LICENSE": (REPO / "LICENSE").read_text(),
+        DIRECTORY / "README.md": DIRECTORY_README,
+        DIR_SKILL / "SKILL.md": directory_skill_md(),
+        refs / "toolkit.md": reference(
+            "The toolkit", "One file, standard library only. It holds `CheckpointedTrainer`, "
+            "`run_sweep`, `save_atomic` and the helpers for random-generator state.",
+            "resumable_trainer.py", (REPO / "src" / "resumable_trainer.py").read_text()),
+        refs / "crash-test.md": reference(
+            "The crash test", "Runs a job three times (to the end, killed, restarted) and compares "
+            "all output files. The skill explains how to call it.",
+            "crash_test.py", (SKILL / "scripts" / "crash_test.py").read_text()),
+        refs / "train-template.md": reference(
+            "Job template for PyTorch", "A complete job built on the toolkit. Keep its structure "
+            "and replace the parts marked REPLACE.",
+            "train.py", (SKILL / "assets" / "train_template.py").read_text()),
+        refs / "colab-notebook.md": directory_colab_md(),
+    }
+
+
+def generated() -> dict:
+    files = {
         SKILL / "scripts" / "resumable_trainer.py": (REPO / "src" / "resumable_trainer.py").read_text(),
         SKILL / "assets" / "colab_template.ipynb": notebook(),
     }
+    files.update(directory_edition())
+    return files
+
+
+def current(path: Path, content):
+    if not path.exists():
+        return False
+    return (path.read_bytes() if isinstance(content, bytes) else path.read_text()) == content
 
 
 def main() -> int:
     check = "--check" in sys.argv[1:]
     stale = []
     for path, text in generated().items():
-        if path.exists() and path.read_text() == text:
+        if current(path, text):
             continue
         stale.append(path.relative_to(REPO))
         if not check:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
+            path.write_bytes(text) if isinstance(text, bytes) else path.write_text(text)
+    wanted = set(generated())
+    for path in sorted(DIRECTORY.rglob("*")) if DIRECTORY.exists() else []:
+        if path.is_file() and path not in wanted:
+            stale.append(path.relative_to(REPO))
+            if not check:
+                path.unlink()
     if check and stale:
         print("out of date: " + ", ".join(map(str, stale)) + "\nrun: python tools/sync_skill.py")
         return 1

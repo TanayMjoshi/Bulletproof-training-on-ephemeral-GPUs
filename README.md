@@ -83,9 +83,11 @@ the short version:
 │   └── resumable-training/      # the Agent Skill: instructions, toolkit copy,
 │                                #   crash test, PyTorch template, Colab notebook
 ├── .claude-plugin/              # Claude Code plugin and marketplace manifests
+├── directory-plugin/            # generated: the same plugin with every script as a Markdown
+│                                #   code block, the form the plugin directory accepts
 ├── AGENTS.md                    # the same rules as one plain file, for any assistant
 ├── tests/                       # kill a run, resume it, compare with an uninterrupted one
-├── tools/sync_skill.py          # regenerates the toolkit copy and the notebook of the skill
+├── tools/sync_skill.py          # regenerates the toolkit copy, the notebook and directory-plugin/
 ├── docs/
 │   └── index.html               # the interactive walkthrough (deployed on Vercel)
 ├── assets/                      # diagram (PNG + SVG)
@@ -200,7 +202,7 @@ What the assistant is told to do, in short:
 ```bash
 pip install -e ".[test]"
 pytest                          # add torch to also run the PyTorch tests
-python tools/sync_skill.py      # after a change to src/resumable_trainer.py or the template
+python tools/sync_skill.py      # after a change to the toolkit, the template or SKILL.md
 ```
 
 The tests kill runs in the middle and require the resumed result to be

@@ -154,3 +154,76 @@ def test_pytorch_template_passes_its_own_crash_test(skill, tmp_path, extra):
                    "--out", "{out}", *extra)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "2 file(s) identical" in r.stdout     # results.json and best_model.pt
+
+
+# ---------------------------------------------------------------------------
+# The edition for the plugin directory (directory-plugin/): Markdown only
+# ---------------------------------------------------------------------------
+
+DIRECTORY_SUFFIXES = {".md", ".json", ".png"}          # plus the LICENSE file
+
+
+@pytest.fixture()
+def directory(repo):
+    return repo / "directory-plugin"
+
+
+def code_block(path):
+    """The single code block of a reference file, as the text of a file."""
+    blocks = re.findall(r"^```python\n(.*?)^```$", path.read_text(), flags=re.S | re.M)
+    assert len(blocks) == 1, f"{path.name} must hold exactly one code block"
+    return blocks[0]
+
+
+def test_directory_edition_holds_only_files_the_directory_accepts(directory):
+    files = [p for p in directory.rglob("*") if p.is_file()]
+    assert files, "directory-plugin/ is missing; run tools/sync_skill.py"
+    for p in files:
+        assert p.suffix in DIRECTORY_SUFFIXES or p.name == "LICENSE", p
+        if p.suffix != ".png":
+            assert not p.read_text().startswith("#!"), p
+    text_size = sum(p.stat().st_size for p in files if p.suffix != ".png")
+    assert text_size < 500 * 1024
+    assert json.loads((directory / ".claude-plugin" / "plugin.json").read_text())["name"]
+
+
+def test_directory_edition_code_blocks_are_the_real_files(repo, skill, directory):
+    refs = directory / "skills" / SKILL_NAME / "references"
+    pairs = {"toolkit.md": repo / "src" / "resumable_trainer.py",
+             "crash-test.md": skill / "scripts" / "crash_test.py",
+             "train-template.md": skill / "assets" / "train_template.py"}
+    for name, source in pairs.items():
+        assert code_block(refs / name).rstrip() == source.read_text().rstrip(), name
+
+
+def test_directory_edition_skill_names_only_files_it_has(directory):
+    folder = directory / "skills" / SKILL_NAME
+    text = (folder / "SKILL.md").read_text()
+    named = set(re.findall(r"`(references/[\w.-]+)`", text))
+    assert len(named) == 4
+    for rel in named:
+        assert (folder / rel).is_file(), rel
+    assert "scripts/" not in text and "assets/" not in text
+
+
+def test_directory_edition_readme_is_long_enough_and_says_what_data_it_sends(directory):
+    text = (directory / "README.md").read_text()
+    prose = re.sub(r"```.*?```", "", text, flags=re.S)
+    assert len(prose.split()) >= 40                    # the directory counts words outside code
+    assert "What data it sends" in text
+
+
+def test_directory_edition_written_out_passes_the_crash_test(directory, tmp_path):
+    """Do what the skill tells the assistant: write the blocks to files, run the test."""
+    pytest.importorskip("torch")
+    refs = directory / "skills" / SKILL_NAME / "references"
+    job = tmp_path / "job"
+    job.mkdir()
+    for name, target in {"toolkit.md": "resumable_trainer.py", "crash-test.md": "crash_test.py",
+                         "train-template.md": "train.py"}.items():
+        (job / target).write_text(code_block(refs / name))
+    r = subprocess.run([sys.executable, "crash_test.py", "--crash-at", "3", "--work", str(tmp_path / "w"),
+                        "--", sys.executable, "train.py", "--out", "{out}"],
+                       cwd=job, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "PASS" in r.stdout
