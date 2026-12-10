@@ -87,6 +87,15 @@ def test_manifests_and_versions_agree(repo, skill):
     assert plugin["version"] == meta["metadata"]["version"] == resumable_trainer.__version__
 
 
+def test_plugin_icon_is_a_square_png_of_the_size_the_directory_asks_for(repo):
+    # square PNG, 512 to 2048 pixels per side, under 2 MB (claude plugin validate, Dec 2026)
+    data = (repo / ".claude-plugin" / "icon.png").read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR"
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    assert width == height and 512 <= width <= 2048
+    assert len(data) < 2 * 1024 * 1024
+
+
 # ------------------------------------------------------------------ the crash test itself
 GOOD_JOB = """
     import os, random, sys

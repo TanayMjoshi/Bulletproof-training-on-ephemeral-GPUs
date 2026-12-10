@@ -8,6 +8,7 @@
   },
   "homepage": "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs",
   "repository": "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs",
+  "supportUrl": "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs/issues",
   "license": "MIT",
   "keywords": ["machine-learning", "checkpointing", "colab", "kaggle", "spot-instances", "pytorch"]
 }
