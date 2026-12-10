@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "resumable-trainer"
+dynamic = ["version"]
+description = "Resumable, idempotent training runs on ephemeral compute (Colab, Kaggle, spot instances)."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Tanay Joshi" }]
+keywords = ["checkpointing", "machine-learning", "colab", "kaggle", "spot-instances", "reproducibility"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+# The core has no dependencies on purpose: standard library only.
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7", "numpy", "pyyaml"]
+
+[project.urls]
+Homepage = "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"
+Walkthrough = "https://resumable-ml-training.vercel.app"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+py-modules = ["resumable_trainer"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.setuptools.dynamic]
+version = { attr = "resumable_trainer.__version__" }

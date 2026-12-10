@@ -25,7 +25,9 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-WORK_DIR = Path(__file__).resolve().parents[1] / ".runs" / "mlp"
+# WORK_DIR can be set from outside (the tests do); the default is ./.runs/mlp
+WORK_DIR = Path(os.environ.get("WORK_DIR")
+                or Path(__file__).resolve().parents[1] / ".runs" / "mlp")
 CKPT = WORK_DIR / "checkpoint.pt"
 EPOCHS = 15
 CRASH_AT = int(os.environ.get("CRASH_AT", "0"))

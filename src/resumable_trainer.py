@@ -19,6 +19,15 @@ with ``pickle`` by default, so the whole thing runs with the standard library
 (+ NumPy if you use it in your own code). If you train with PyTorch, pass
 ``save_fn=torch.save`` / ``load_fn=torch.load`` — see ``examples/`` for both.
 
+Added in 0.2.0 (all optional, old code runs unchanged):
+
+  * ``fit(..., on_resume=...)``: reload live objects (model, optimiser,
+    scheduler) from ``state`` after a checkpoint was loaded.
+  * ``fit(..., on_finish=...)``: write final outputs after the last epoch and
+    before the done marker.
+  * ``trainer.request_stop()``: early stopping, called inside the epoch function.
+  * ``save_every_minutes``: checkpoint by the clock instead of by epoch count.
+
 Author: Tanay Joshi · MIT License
 """
 
@@ -28,6 +37,7 @@ import json
 import os
 import pickle
 import random
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
@@ -36,6 +46,12 @@ try:  # NumPy is optional — we only touch it if it's importable.
     import numpy as _np
 except Exception:  # pragma: no cover
     _np = None
+
+__version__ = "0.2.0"
+
+# Clock for the time-based cadence. A module-level name so that tests can
+# replace it.
+_clock = time.monotonic
 
 
 # --------------------------------------------------------------------------- #
@@ -134,6 +150,16 @@ class CheckpointedTrainer:
         Optional serializers, e.g. ``torch.save`` / ``torch.load``.
     verbose:
         Print ``[resume]`` / ``[save]`` / ``[done]`` lines.
+    save_every_minutes:
+        Optional. Checkpoint by the clock instead of by epoch count: a
+        checkpoint is written at the end of the first epoch that finishes at
+        least this many minutes after the last checkpoint (or after the start
+        of ``fit``). The last epoch is always checkpointed. Use it when a
+        checkpoint is large or slow to write (Google Drive), or when epochs
+        are short. It replaces ``save_every``; passing both is an error. A
+        checkpoint can only be written between two calls of the epoch
+        function, so if one call takes longer than you can afford to lose,
+        make the unit of work smaller (one call = N steps or one chunk).
     """
 
     work_dir: os.PathLike | str
@@ -142,27 +168,63 @@ class CheckpointedTrainer:
     save_fn: Callable[[Any, Any], None] | None = None
     load_fn: Callable[[Any], Any] | None = None
     verbose: bool = True
-    _ckpt: Path = field(init=False)
-    _done: Path = field(init=False)
+    save_every_minutes: Optional[float] = None
+    _ckpt: Path = field(init=False, repr=False)
+    _done: Path = field(init=False, repr=False)
+    _stop_requested: bool = field(init=False, default=False, repr=False)
 
     def __post_init__(self) -> None:
         self.work_dir = Path(self.work_dir)
         self._ckpt = self.work_dir / "checkpoint.pt"
         self._done = self.work_dir / "results.json"
+        if self.save_every_minutes is not None:
+            if self.save_every != 1:
+                raise ValueError("pass save_every or save_every_minutes, not both")
+            if self.save_every_minutes <= 0:
+                raise ValueError("save_every_minutes must be positive")
 
     # -- public API -------------------------------------------------------- #
     def is_complete(self) -> bool:
         """True if the done marker exists (run already finished)."""
         return self._done.exists()
 
+    def request_stop(self) -> None:
+        """Early stopping: call this inside ``train_one_epoch``.
+
+        The current epoch is the last one. It is checkpointed, ``on_finish``
+        runs, and the done marker is written with ``"stopped_early": true``
+        and the number of epochs that really ran. A stopped run that is
+        killed before the done marker exists does not train further after
+        the restart.
+        """
+        self._stop_requested = True
+
     def fit(self,
             state: Dict[str, Any],
-            train_one_epoch: Callable[[int, Dict[str, Any]], Dict[str, Any]]
+            train_one_epoch: Callable[[int, Dict[str, Any]], Optional[Dict[str, Any]]],
+            *,
+            on_resume: Optional[Callable[[Dict[str, Any]], None]] = None,
+            on_finish: Optional[Callable[[Dict[str, Any]], Optional[Dict[str, Any]]]] = None,
             ) -> Dict[str, Any]:
         """Run (or resume) training to completion and return the results dict.
 
         ``train_one_epoch(epoch, state)`` does exactly one epoch of work,
         mutating ``state`` in place, and returns a small metrics ``dict``.
+        It may call :meth:`request_stop` to end the run after this epoch.
+
+        ``on_resume(state)`` is called once, only when a checkpoint was
+        loaded, after ``state`` holds the saved values and before the next
+        epoch. Use it to put the saved values back into live objects, for
+        example ``model.load_state_dict(state["model"])``. It is not called
+        on a fresh run. The random generators are restored after it returns.
+
+        ``on_finish(state)`` is called once after the last epoch (or after an
+        early stop) and before the done marker is written. Use it for outputs
+        that must exist whenever ``results.json`` exists: final scores, the
+        best weights, plots. If it returns a ``dict``, that is merged into
+        the final metrics. If the machine dies inside it, the next start
+        calls it again from the beginning (no epoch is repeated), so write
+        its files with :func:`save_atomic`.
         """
         # 3. done marker: if this run already finished, skip instantly.
         if self.is_complete():
@@ -171,27 +233,52 @@ class CheckpointedTrainer:
             return load_json(self._done)
 
         # 5. resume: continue from the saved epoch, not from zero.
-        start_epoch = 0
+        self._stop_requested = False
+        epochs_done = 0
+        stopped = False
         last_metrics: Dict[str, Any] = {}
         if self._ckpt.exists():
             ck = load_blob(self._ckpt, self.load_fn)
             state.clear()
             state.update(ck["state"])
-            start_epoch = ck["epochs_done"]
+            epochs_done = ck["epochs_done"]
             last_metrics = ck.get("metrics", {})
-            restore_rng(ck.get("rng"))
+            stopped = ck.get("stopped", False)
+            if on_resume is not None:
+                on_resume(state)
+            restore_rng(ck.get("rng"))   # last, so the hook cannot disturb it
             if self.verbose:
-                print(f"[resume] continuing from epoch {start_epoch + 1}")
+                if stopped or epochs_done >= self.max_epochs:
+                    print(f"[resume] training was finished after epoch "
+                          f"{epochs_done}, completing the run")
+                else:
+                    print(f"[resume] continuing from epoch {epochs_done + 1}")
         elif self.verbose:
             print("[start] no checkpoint found — fresh run")
 
-        for epoch in range(start_epoch, self.max_epochs):
-            last_metrics = train_one_epoch(epoch, state) or {}
-            if (epoch + 1) % self.save_every == 0 or epoch + 1 == self.max_epochs:
-                self._save(epoch, state, last_metrics)
+        last_save = _clock()
+        if not stopped:
+            for epoch in range(epochs_done, self.max_epochs):
+                last_metrics = train_one_epoch(epoch, state) or {}
+                epochs_done = epoch + 1
+                stopped = self._stop_requested
+                if (stopped or epochs_done == self.max_epochs
+                        or self._save_due(epochs_done, last_save)):
+                    self._save(epochs_done, state, last_metrics, stopped)
+                    last_save = _clock()
+                if stopped:
+                    if self.verbose:
+                        print(f"[stop] early stop after epoch {epochs_done}")
+                    break
+
+        if on_finish is not None:
+            extra = on_finish(state)
+            if extra:
+                last_metrics = {**last_metrics, **extra}
 
         # 3. write the done marker LAST, then drop the now-useless checkpoint.
-        results = {"epochs": self.max_epochs, "metrics": last_metrics}
+        results = {"epochs": epochs_done, "metrics": last_metrics,
+                   "stopped_early": stopped}
         save_atomic(self._done, _as_jsonable(results),
                     save_fn=_json_save)
         try:  # dropping the now-useless checkpoint is an optimization, not critical
@@ -203,17 +290,23 @@ class CheckpointedTrainer:
         return results
 
     # -- internals --------------------------------------------------------- #
-    def _save(self, epoch: int, state: Dict[str, Any],
-              metrics: Dict[str, Any]) -> None:
+    def _save_due(self, epochs_done: int, last_save: float) -> bool:
+        if self.save_every_minutes is not None:
+            return _clock() - last_save >= self.save_every_minutes * 60.0
+        return epochs_done % self.save_every == 0
+
+    def _save(self, epochs_done: int, state: Dict[str, Any],
+              metrics: Dict[str, Any], stopped: bool = False) -> None:
         payload = {
-            "epochs_done": epoch + 1,   # next run starts here
+            "epochs_done": epochs_done,   # next run starts here
             "state": state,
             "metrics": metrics,
             "rng": capture_rng(),
+            "stopped": stopped,           # an early stop survives a restart
         }
         save_atomic(self._ckpt, payload, self.save_fn)
         if self.verbose:
-            print(f"[save] epoch {epoch + 1}/{self.max_epochs} "
+            print(f"[save] epoch {epochs_done}/{self.max_epochs} "
                   f"checkpointed ({metrics})")
 
 
@@ -271,5 +364,5 @@ def _as_jsonable(obj: Any) -> Any:
 
 __all__ = [
     "save_atomic", "load_blob", "capture_rng", "restore_rng",
-    "CheckpointedTrainer", "run_sweep", "load_json",
+    "CheckpointedTrainer", "run_sweep", "load_json", "__version__",
 ]
