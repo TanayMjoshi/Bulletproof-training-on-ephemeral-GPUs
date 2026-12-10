@@ -11,7 +11,7 @@ few seconds on a CPU, so you can try the crash test before you change anything:
     CRASH_AT=3 python train_template.py --out runs/killed    # dies before epoch 4
     python train_template.py --out runs/killed               # resumes, same result
 
-It needs resumable_trainer.py next to this file, or installed with pip.
+It needs resumable_trainer.py next to this file, or on the import path.
 
 The five ideas, as used here:
   1. whole state: weights, optimiser, schedule, best weights, patience counter,

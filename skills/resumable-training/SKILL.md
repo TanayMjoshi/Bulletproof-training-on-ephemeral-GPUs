@@ -5,7 +5,7 @@ license: MIT
 compatibility: Python 3.9 or newer. The toolkit uses the standard library only. The PyTorch template needs torch.
 metadata:
   author: Tanay Joshi
-  version: "0.2.0"
+  version: "0.2.1"
   source: https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
 ---
 
@@ -130,7 +130,7 @@ results = trainer.fit(state, one_epoch, on_resume=on_resume, on_finish=on_finish
 - **Object storage (S3, GCS, Azure Blob) mounted as a folder** has no atomic
   rename. Keep `work_dir` on a real disk and copy finished files to the bucket
   under their final name (an upload replaces an object in one step). On start,
-  download the run folder first.
+  copy the run folder from the bucket first.
 - **Kaggle persistence is best effort.** For runs that matter, also copy the
   run folder to a Kaggle data set or a bucket from time to time.
 
@@ -139,8 +139,8 @@ results = trainer.fit(state, one_epoch, on_resume=on_resume, on_finish=on_finish
 - **The bin fills up.** Every checkpoint replaces the previous one, and Drive
   may keep the replaced files in its bin for up to 30 days. Files in the bin
   count towards the storage quota. With large checkpoints, Drive can report
-  that it is full although the folder is small. Remedy: empty the bin at
-  drive.google.com. Prevention: keep the checkpoint small (no data, no
+  that it is full although the folder is small. Remedy: empty the bin in
+  Google Drive on the web. Prevention: keep the checkpoint small (no data, no
   per-sample outputs that can be recomputed) and use `save_every_minutes`
   (for example 10) instead of a checkpoint every epoch.
 - **Writes reach Drive with a delay.** End the notebook with

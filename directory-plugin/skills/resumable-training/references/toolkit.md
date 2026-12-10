@@ -54,7 +54,7 @@ try:  # NumPy is optional — we only touch it if it's importable.
 except Exception:  # pragma: no cover
     _np = None
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 # Clock for the time-based cadence. A module-level name so that tests can
 # replace it.
@@ -102,7 +102,7 @@ def capture_rng() -> Dict[str, Any]:
     rng: Dict[str, Any] = {"python": random.getstate()}
     if _np is not None:
         rng["numpy"] = _np.random.get_state()
-    try:  # only if torch is installed
+    try:  # only if torch is available
         import torch
         rng["torch"] = torch.get_rng_state()
         if torch.cuda.is_available():

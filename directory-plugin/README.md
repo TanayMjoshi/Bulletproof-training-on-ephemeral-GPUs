@@ -23,16 +23,6 @@ code it holds is text inside Markdown files, which the assistant writes into
 the project of the user. That code runs only on the machine of the user and
 writes only to the folder the user chooses.
 
-## Install
-
-The plugin directory installs this edition. From the repository itself, the
-edition with ready-made script files installs in one step (Claude Code 2.1.275
-or later):
-
-```
-/plugin install bulletproof-training --marketplace TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
-```
-
 ## This folder is generated
 
 This folder is the edition for the plugin directory, in which every script is

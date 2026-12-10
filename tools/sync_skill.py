@@ -47,7 +47,7 @@ skipped (`[skip]`), an interrupted one continues from its last checkpoint
 
 **Drive space.** Every checkpoint replaces the previous one. Google Drive may keep
 the replaced files in its bin, and the bin counts towards your storage. If Drive
-reports that it is full, empty the bin at drive.google.com.
+reports that it is full, empty the bin in Google Drive on the web.
 """
 
 NB_MOUNT = """
@@ -179,9 +179,9 @@ script), so that the user can run everything again without the skill.
    `pip install "git+https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"`.
    Then""", """1. **Get the toolkit into the job.** Write the code block of
    `references/toolkit.md` to `resumable_trainer.py` next to the job script
-   (works without network, fixed version). It can also be installed with pip;
-   the README of the source repository (named at the top of this file) says how.
+   (works without network, fixed version).
    Then""")
+    t = swap(t, "  source: https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs\n", "")
     t = swap(t, "2. **Write the job from `assets/train_template.py`.**",
              "2. **Write the job from `references/train-template.md`.**")
     t = swap(t, "Then run the test with small settings (a few epochs,",
@@ -202,7 +202,8 @@ def directory_colab_md() -> str:
         intro, "",
         "Build the notebook from the cells below, in this order. Each code block is one cell.", "",
         "## Cell 1: mount Drive", "", block(NB_MOUNT),
-        "## Cell 2: GPU check and packages", "", block(NB_GPU),
+        "## Cell 2: GPU check and packages", "",
+        block(swap(NB_GPU, "# !pip -q install <your packages>", "# add the packages of the job here")),
         "## Cells 3 to 5: the three files", "",
         "Three cells, one per file. Each cell starts with a `%%writefile` line and is",
         "followed by the complete code block of the reference file named in the table.", "",
@@ -220,6 +221,10 @@ def directory_colab_md() -> str:
     ])
 
 
+# No install line in this README, although `claude plugin validate` advises one:
+# the policy check of the directory refuses install steps, download and shell
+# commands, package manager names and web addresses in a community plugin
+# (tests/test_skill.py holds the folder to that).
 DIRECTORY_README = """# Bulletproof training (plugin directory edition)
 
 This plugin gives an AI coding assistant one skill, `resumable-training`. The
@@ -244,16 +249,6 @@ commands and no programs. It collects nothing and contacts no service. The
 code it holds is text inside Markdown files, which the assistant writes into
 the project of the user. That code runs only on the machine of the user and
 writes only to the folder the user chooses.
-
-## Install
-
-The plugin directory installs this edition. From the repository itself, the
-edition with ready-made script files installs in one step (Claude Code 2.1.275
-or later):
-
-```
-/plugin install bulletproof-training --marketplace TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
-```
 
 ## This folder is generated
 
