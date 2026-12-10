@@ -30,6 +30,10 @@ those again is cheaper.
 | `assets/train_template.py` | A complete PyTorch job built on the toolkit. Start from this. |
 | `assets/colab_template.ipynb` | Colab notebook: mount Drive, crash test, long run. |
 
+All paths in this file are relative to the folder of this skill. Copy the
+files you use into the project of the user (toolkit and crash test next to the
+job script), so that the user can run everything again without the skill.
+
 ## Steps
 
 1. **Get the toolkit into the job.** Either copy `scripts/resumable_trainer.py`
