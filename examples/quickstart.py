@@ -30,7 +30,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from resumable_trainer import CheckpointedTrainer  # noqa: E402
 
-WORK_DIR = Path(__file__).resolve().parents[1] / ".runs" / "linreg"
+# WORK_DIR can be set from outside (the tests do); the default is ./.runs/linreg
+WORK_DIR = Path(os.environ.get("WORK_DIR")
+                or Path(__file__).resolve().parents[1] / ".runs" / "linreg")
 EPOCHS = 15
 LR = 0.03
 MOMENTUM = 0.6
