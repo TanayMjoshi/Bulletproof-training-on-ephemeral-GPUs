@@ -20,7 +20,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-test = ["pytest>=7", "numpy"]
+test = ["pytest>=7", "numpy", "pyyaml"]
 
 [project.urls]
 Homepage = "https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"

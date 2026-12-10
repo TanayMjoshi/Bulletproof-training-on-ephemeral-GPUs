@@ -3,7 +3,8 @@
 > Make ML training runs **resumable** and **idempotent** on free or pre-emptible
 > compute (Colab, Kaggle, spot instances) — so a disconnect costs **seconds, not hours**.
 
-![Python](https://img.shields.io/badge/python-3.8%2B-blue)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Tests](https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs/actions/workflows/tests.yml/badge.svg)
 ![Dependencies](https://img.shields.io/badge/core-zero%20dependencies-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-black)
 
@@ -12,6 +13,14 @@ training run. The core toolkit has **no framework dependency** — it runs with
 the standard library — and there's a PyTorch version that mirrors it one-to-one.
 
 **▶ Interactive walkthrough:** https://resumable-ml-training.vercel.app
+
+Three ways to use it:
+
+| You want | Do this |
+|---|---|
+| the toolkit in your own code | `pip install "git+https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"` |
+| your AI assistant to apply it by itself | install the [skill or plugin](#use-it-from-your-ai-assistant) |
+| an assistant that does not read skills | give it [`AGENTS.md`](AGENTS.md) |
 
 ---
 
@@ -66,10 +75,17 @@ the short version:
 .
 ├── src/
 │   └── resumable_trainer.py     # the toolkit: atomic save, full-state checkpoint,
-│                                #   done-marker sweeps, resume — zero dependencies
+│                                #   done-marker sweeps, resume, zero dependencies
 ├── examples/
 │   ├── quickstart.py            # NumPy demo: run it, kill it, watch it resume
 │   └── pytorch_reference.py     # the same pattern in real PyTorch (matches the article)
+├── skills/
+│   └── resumable-training/      # the Agent Skill: instructions, toolkit copy,
+│                                #   crash test, PyTorch template, Colab notebook
+├── .claude-plugin/              # Claude Code plugin and marketplace manifests
+├── AGENTS.md                    # the same rules as one plain file, for any assistant
+├── tests/                       # kill a run, resume it, compare with an uninterrupted one
+├── tools/sync_skill.py          # regenerates the toolkit copy and the notebook of the skill
 ├── docs/
 │   └── index.html               # the interactive walkthrough (deployed on Vercel)
 ├── assets/                      # diagram (PNG + SVG)
@@ -78,6 +94,13 @@ the short version:
 ```
 
 ## Using the toolkit in your own code
+
+```bash
+pip install "git+https://github.com/TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs"
+```
+
+The core has no dependencies. If you prefer, copy the single file
+`src/resumable_trainer.py` next to your script instead.
 
 ```python
 from resumable_trainer import CheckpointedTrainer
@@ -94,6 +117,95 @@ trainer.fit(state, train_one_epoch)   # resumes automatically if interrupted
 
 Point `work_dir` at durable storage. Re-running after any disconnect resumes
 from the last checkpoint; re-running after completion is a no-op.
+
+### Hooks, early stopping, checkpoints by the clock
+
+All optional. Code written for the first version runs unchanged.
+
+```python
+trainer = CheckpointedTrainer(work_dir=out, max_epochs=100,
+                              save_every_minutes=10)   # instead of save_every=N epochs
+
+def train_one_epoch(epoch, state):
+    ...
+    if state["bad_epochs"] >= patience:
+        trainer.request_stop()        # early stopping: this epoch is the last one
+    return {"loss": loss}
+
+def on_resume(state):                 # only after a checkpoint was loaded:
+    model.load_state_dict(state["model"])          # put it back into live objects
+    optimizer.load_state_dict(state["optimizer"])
+
+def on_finish(state):                 # after the last epoch, before results.json:
+    save_atomic(out / "scores.npz", scores, save_npz)   # final outputs go here
+    return {"best_val": state["best_val"]}              # merged into the final metrics
+
+results = trainer.fit(state, train_one_epoch, on_resume=on_resume, on_finish=on_finish)
+# {"epochs": <epochs that ran>, "metrics": {...}, "stopped_early": True or False}
+```
+
+| Addition | What it is for |
+|---|---|
+| `on_resume(state)` | Reload model, optimiser and scheduler from `state` after a restart. Not called on a fresh run. |
+| `on_finish(state)` | Write final outputs so that they exist whenever `results.json` exists. If the machine dies inside it, only this hook runs again. |
+| `trainer.request_stop()` | End the run after the current epoch. A stopped run that is killed before the done marker does not train further. |
+| `save_every_minutes` | Checkpoint by the clock, for large checkpoints or slow storage such as Google Drive. Replaces `save_every`. |
+
+A complete PyTorch job that uses all four is
+[`skills/resumable-training/assets/train_template.py`](skills/resumable-training/assets/train_template.py).
+
+## Use it from your AI assistant
+
+The repository carries the pattern in a form that coding assistants can apply
+by themselves: when you ask for a training job on Colab, Kaggle or a spot
+instance, the assistant builds it on the toolkit, puts the state on durable
+storage, and has to pass a kill-and-resume test before it calls the job done.
+
+**Claude Code (plugin).** One command inside Claude Code:
+
+```
+/plugin install bulletproof-training --marketplace TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
+```
+
+On versions before 2.1.275, in two steps:
+
+```
+/plugin marketplace add TanayMjoshi/Bulletproof-training-on-ephemeral-GPUs
+/plugin install bulletproof-training@tanaymjoshi
+```
+
+**Any tool that reads Agent Skills.** The folder
+[`skills/resumable-training/`](skills/resumable-training/) follows the open
+[Agent Skills](https://agentskills.io) format and works alone. Copy it into
+the skills folder of your tool (for Claude Code: `~/.claude/skills/`), or
+upload it as a zip where your tool accepts skill uploads.
+
+**Any other assistant.** Copy [`AGENTS.md`](AGENTS.md) into the instructions
+file of your project (`AGENTS.md`, `.cursorrules`,
+`.github/copilot-instructions.md`), or paste it into the chat before you ask
+for the job. It is the same checklist in one plain file.
+
+What the assistant is told to do, in short:
+
+1. build the job on `resumable_trainer.py`, from the PyTorch template;
+2. check the five ideas above, one by one, against the code;
+3. put the run folder on storage that outlives the machine (Drive on Colab,
+   persistent files on Kaggle, a persistent volume on a spot instance);
+4. run `scripts/crash_test.py`: kill the job, restart it, and compare every
+   output file with an uninterrupted run;
+5. warn you that replaced checkpoints can fill the Google Drive bin.
+
+## Development
+
+```bash
+pip install -e ".[test]"
+pytest                          # add torch to also run the PyTorch tests
+python tools/sync_skill.py      # after a change to src/resumable_trainer.py or the template
+```
+
+The tests kill runs in the middle and require the resumed result to be
+identical to an uninterrupted one, for the NumPy example, the PyTorch example
+and the template of the skill.
 
 ## License
 
