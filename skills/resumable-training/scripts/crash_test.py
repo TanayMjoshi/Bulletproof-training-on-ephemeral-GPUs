@@ -3,10 +3,10 @@
 crash_test.py: prove that a job resumes to the same result as an uninterrupted run.
 
 It runs your command three times, each in its own process:
-  A. to the end, into <work>/uninterrupted;
+  A. to the end, into the folder "uninterrupted";
   B. with the environment variable CRASH_AT set, so the job kills itself in the
-     middle, into <work>/killed;
-  C. the same command again on <work>/killed, which must resume and finish.
+     middle, into the folder "killed";
+  C. the same command again on the folder "killed", which must resume and finish.
 Then it compares the two folders. Every file of A must exist in B with the
 same bytes; for results.json the keys given with --ignore are left out
 (run times, dates, host names).
@@ -32,7 +32,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
@@ -43,8 +42,8 @@ def run(cmd: list[str], out: Path, crash_at: int = 0) -> int:
     if crash_at:
         env["CRASH_AT"] = str(crash_at)
     filled = [part.replace("{out}", str(out)) for part in cmd]
-    print("$ " + ("CRASH_AT=%d " % crash_at if crash_at else "") + " ".join(filled), flush=True)
-    return subprocess.run(filled, env=env).returncode
+    print("run: " + ("CRASH_AT=%d " % crash_at if crash_at else "") + " ".join(filled), flush=True)
+    return subprocess.call(filled, env=env)
 
 
 def drop(obj, keys: set[str]):
@@ -67,7 +66,8 @@ def main() -> int:
                     help="key of results.json that may differ (repeatable)")
     ap.add_argument("--skip-file", action="append", default=[],
                     help="file name that may differ, for example a log (repeatable)")
-    ap.add_argument("--work", default=None, help="folder for the test (default: a temporary one)")
+    ap.add_argument("--work", dest="folder", default=None,
+                    help="folder for the test (default: a temporary one)")
     ap.add_argument("cmd", nargs=argparse.REMAINDER, help="-- your command, with {out}")
     args = ap.parse_args()
     cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
@@ -76,7 +76,7 @@ def main() -> int:
     if args.crash_at < 1:
         ap.error("--crash-at must be at least 1")
 
-    work = Path(args.work) if args.work else Path(tempfile.mkdtemp(prefix="crash_test_"))
+    work = Path(args.folder) if args.folder else Path(tempfile.mkdtemp(prefix="crash_test_"))
     a, b = work / "uninterrupted", work / "killed"
     for d in (a, b):
         if d.exists():
@@ -129,10 +129,10 @@ def main() -> int:
         return 1
     print(f"\nPASS: killed before unit {args.crash_at + 1}, resumed, "
           f"{len(fa)} file(s) identical to the uninterrupted run")
-    if not args.work:
+    if not args.folder:
         shutil.rmtree(work, ignore_errors=True)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

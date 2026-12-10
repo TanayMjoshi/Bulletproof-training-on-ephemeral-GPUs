@@ -13,7 +13,7 @@ skipped (`[skip]`), an interrupted one continues from its last checkpoint
 
 **Drive space.** Every checkpoint replaces the previous one. Google Drive may keep
 the replaced files in its bin, and the bin counts towards your storage. If Drive
-reports that it is full, empty the bin at drive.google.com.
+reports that it is full, empty the bin in Google Drive on the web.
 
 Build the notebook from the cells below, in this order. Each code block is one cell.
 
@@ -38,7 +38,7 @@ print('state and results go to', OUT)
 import torch
 print('CUDA:', torch.cuda.is_available(), '|',
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'NO GPU: change the runtime type')
-# !pip -q install <your packages>
+# add the packages of the job here
 ```
 
 ## Cells 3 to 5: the three files

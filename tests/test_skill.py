@@ -227,3 +227,21 @@ def test_directory_edition_written_out_passes_the_crash_test(directory, tmp_path
                        cwd=job, capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "PASS" in r.stdout
+
+
+# Words the automatic policy check of the directory refused on 10 Dec 2026 (it
+# matches words, so harmless text counts too). Web addresses may stay in the
+# top-level README and in the link fields of plugin.json.
+POLICY_WORDS = re.compile(r"install|\bpip\b|\bnpm\b|\bconda\b|download|wget|curl|\$[A-Za-z_{ ]", re.I)
+WEB_ADDRESS = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(com|org|net|io|ai|dev)\b|[\w.-]+@[\w-]+\.\w+", re.I)
+
+
+def test_directory_edition_keeps_to_the_wording_rules_of_the_directory(directory):
+    for p in sorted(directory.rglob("*")):
+        if not p.is_file() or p.suffix == ".png" or p.name == "LICENSE":
+            continue
+        text = p.read_text()
+        rel = p.relative_to(directory).as_posix()
+        assert not POLICY_WORDS.search(text), (rel, POLICY_WORDS.search(text).group(0))
+        if rel not in ("README.md", ".claude-plugin/plugin.json"):
+            assert not WEB_ADDRESS.search(text), (rel, WEB_ADDRESS.search(text).group(0))
